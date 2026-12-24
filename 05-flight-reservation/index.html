@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Flight Reservation</title>
+  <style>
+    body { font-family: Arial; margin: 20px; background: #f4f6fa; }
+    h1 { color: darkblue; }
+    table { border-collapse: collapse; background: white; }
+    th, td { border: 1px solid gray; padding: 6px; }
+    button { background: darkblue; color: white; padding: 5px 10px; }
+  </style>
+</head>
+<body>
+  <h1>Flight Reservation</h1>
+
+  <div id="loginBox">
+    <input id="name" placeholder="Name (only for register)">
+    <input id="email" placeholder="Email">
+    <input id="password" type="password" placeholder="Password">
+    <button onclick="login()">Login</button>
+    <button onclick="register()">Register</button>
+  </div>
+  <button id="logoutBtn" onclick="logout()">Logout</button>
+
+  <h2>Flights</h2>
+  Date <input id="date" type="date" onchange="showTables()">
+  To <input id="search" placeholder="City" oninput="showTables()">
+  Class <select id="type" onchange="showTables()"><option>Economy</option><option>Business</option></select>
+  <table id="flightTable"></table>
+
+  <div id="userBox">
+    <h2>My Tickets</h2>
+    <table id="myTable"></table>
+    <button onclick="print()">Print</button>
+
+    <h2>Feedback</h2>
+    <input id="message" placeholder="Your feedback">
+    <button onclick="sendFeedback()">Send</button>
+  </div>
+
+  <div id="adminBox">
+    <h2>Add Flight</h2>
+    <input id="flightName" placeholder="Flight name">
+    <input id="from" placeholder="From">
+    <input id="to" placeholder="To">
+    <input id="time" type="time">
+    <input id="fare" type="number" placeholder="Fare">
+    <button onclick="addFlight()">Add</button>
+
+    <h2>Report</h2>
+    <table id="allTable"></table>
+    <p id="income"></p>
+    <h2>Feedback</h2>
+    <p id="feedbackList"></p>
+  </div>
+
+  <script>
+    let flights = load("flight_flights", [
+      { name: "Air 101", from: "Chennai", to: "Delhi", time: "06:00", fare: 5000 },
+      { name: "Air 205", from: "Chennai", to: "Delhi", time: "17:30", fare: 6000 },
+      { name: "Sky 310", from: "Chennai", to: "Mumbai", time: "09:15", fare: 4000 }
+    ]);
+    let tickets = load("flight_tickets", []);
+    let feedback = load("flight_feedback", []);
+    get("date").value = dateAfter(5);
+
+    function dateAfter(days) {
+      let d = new Date();
+      d.setDate(d.getDate() + days);
+      return d.toLocaleDateString("en-CA");
+    }
+
+    // business class costs double
+    function getFare(flight) {
+      return val("type") == "Business" ? flight.fare * 2 : flight.fare;
+    }
+    function isBooked(flight, seat) {
+      return tickets.find(t => t.flight == flight && t.date == val("date") && t.type == val("type") && t.seat == seat && t.status == "Booked");
+    }
+    function bookFlight(i) {
+      if (current == "" || current == "admin@demo.com") return alert("Login as user");
+      if (val("date") < dateAfter(0)) return alert("Check the date");
+      let seat = Number(prompt("Seat number (1 to 10)"));
+      if (!(seat >= 1 && seat <= 10) || seat % 1 != 0) return alert("Wrong seat number");
+      if (isBooked(flights[i].name, seat)) return alert("Seat already booked");
+      let name = prompt("Passenger name");
+      let fare = getFare(flights[i]);
+      if (!name || !confirm("Pay Rs. " + fare + "? (demo payment)")) return;
+      tickets.push({ email: current, flight: flights[i].name, date: val("date"), type: val("type"), seat: seat, name: name.replace(/</g, ""), fare: fare, status: "Booked" });
+      saveAll();
+    }
+    function cancelTicket(i) {
+      tickets[i].status = "Cancelled";
+      saveAll();
+    }
+    function sendFeedback() {
+      if (val("message") == "") return alert("Write your feedback");
+      feedback.push(current + ": " + val("message"));
+      saveAll();
+      alert("Thank you");
+    }
+    function addFlight() {
+      if (val("flightName") == "" || val("to") == "" || val("fare") < 1) return alert("Fill all details");
+      flights.push({ name: val("flightName"), from: val("from"), to: val("to"), time: val("time"), fare: Number(val("fare")) });
+      saveAll();
+    }
+    function deleteFlight(i) {
+      flights.splice(i, 1);
+      saveAll();
+    }
+    function saveAll() {
+      save("flight_flights", flights);
+      save("flight_tickets", tickets);
+      save("flight_feedback", feedback);
+      showTables();
+    }
+
+    function showTables() {
+      let admin = current == "admin@demo.com";
+      let text = "<tr><th>Flight</th><th>From</th><th>To</th><th>Time</th><th>Fare</th><th></th></tr>";
+      flights.forEach((f, i) => {
+        let button = admin ? `<button onclick="deleteFlight(${i})">Delete</button>` : `<button onclick="bookFlight(${i})">Book</button>`;
+        if (f.to.toLowerCase().includes(val("search").toLowerCase()))
+          text += `<tr><td>${f.name}</td><td>${f.from}</td><td>${f.to}</td><td>${f.time}</td><td>Rs. ${getFare(f)}</td><td>${button}</td></tr>`;
+      });
+      get("flightTable").innerHTML = text;
+
+      let head = "<tr><th>User</th><th>Flight</th><th>Date</th><th>Class</th><th>Seat</th><th>Passenger</th><th>Fare</th><th>Status</th></tr>";
+      let all = head, mine = head, total = 0;
+      tickets.forEach((t, i) => {
+        let row = `<tr><td>${t.email}</td><td>${t.flight}</td><td>${t.date}</td><td>${t.type}</td><td>${t.seat}</td><td>${t.name}</td><td>Rs. ${t.fare}</td><td>${t.status}`;
+        if (t.status == "Booked") total += t.fare;
+        all += row + "</td></tr>";
+        if (t.email == current) mine += row + (t.status == "Booked" ? ` <button onclick="cancelTicket(${i})">Cancel</button>` : "") + "</td></tr>";
+      });
+      get("allTable").innerHTML = all;
+      get("myTable").innerHTML = mine;
+      get("income").innerHTML = "Total income: Rs. " + total;
+      get("feedbackList").innerHTML = feedback.join("<br>");
+    }
+
+    // login and register
+    let users = load("flight_users", [
+      { name: "Admin", email: "admin@demo.com", password: "admin123" },
+      { name: "User", email: "user@demo.com", password: "user123" }
+    ]);
+    let current = "";
+
+    function get(id) { return document.getElementById(id); }
+    function val(id) { return get(id).value.replace(/</g, ""); }
+    function load(key, start) { return JSON.parse(localStorage.getItem(key)) || start; }
+    function save(key, data) { localStorage.setItem(key, JSON.stringify(data)); }
+
+    function register() {
+      if (val("name") == "" || !val("email").includes("@") || val("password").length < 6) return alert("Enter name, email and a 6 letter password");
+      if (users.find(u => u.email == val("email"))) return alert("Email already used");
+      users.push({ name: val("name"), email: val("email"), password: val("password") });
+      save("flight_users", users);
+      alert("Registered, now login");
+    }
+    function login() {
+      let u = users.find(u => u.email == val("email") && u.password == val("password"));
+      if (!u) return alert("Wrong email or password");
+      current = u.email;
+      display();
+    }
+    function logout() {
+      current = "";
+      display();
+    }
+    function display() {
+      let admin = current == "admin@demo.com";
+      get("loginBox").hidden = current != "";
+      get("logoutBtn").hidden = current == "";
+      get("userBox").hidden = current == "" || admin;
+      get("adminBox").hidden = !admin;
+      showTables();
+    }
+    display();
+  </script>
+</body>
+</html>

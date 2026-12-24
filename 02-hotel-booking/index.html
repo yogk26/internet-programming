@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Hotel Room Booking</title>
+  <style>
+    body { font-family: Arial; margin: 20px; background: #f4f6fa; }
+    h1 { color: darkblue; }
+    table { border-collapse: collapse; background: white; }
+    th, td { border: 1px solid gray; padding: 6px; }
+    button { background: darkblue; color: white; padding: 5px 10px; }
+  </style>
+</head>
+<body>
+  <h1>Hotel Room Booking</h1>
+
+  <div id="loginBox">
+    <input id="name" placeholder="Name (only for register)">
+    <input id="email" placeholder="Email">
+    <input id="password" type="password" placeholder="Password">
+    <button onclick="login()">Login</button>
+    <button onclick="register()">Register</button>
+  </div>
+  <button id="logoutBtn" onclick="logout()">Logout</button>
+
+  <h2>Rooms</h2>
+  Arrival <input id="arrival" type="date" onchange="showTables()">
+  Departure <input id="departure" type="date" onchange="showTables()">
+  <table id="roomTable"></table>
+
+  <div id="userBox">
+    <h2>My Bookings</h2>
+    <p>Change or cancel is allowed up to 3 days before arrival. To change, select new dates above and press Change.</p>
+    <table id="myTable"></table>
+  </div>
+
+  <div id="adminBox">
+    <h2>All Bookings</h2>
+    <table id="allTable"></table>
+  </div>
+
+  <script>
+    let rooms = load("hotel_rooms", [
+      { type: "Single", price: 1200, total: 2 },
+      { type: "Double", price: 2000, total: 2 },
+      { type: "Deluxe", price: 3000, total: 2 },
+      { type: "Suite", price: 4500, total: 1 }
+    ]);
+    let bookings = load("hotel_bookings", []);
+    get("arrival").value = dateAfter(7);
+    get("departure").value = dateAfter(8);
+
+    function dateAfter(days) {
+      let d = new Date();
+      d.setDate(d.getDate() + days);
+      return d.toLocaleDateString("en-CA");
+    }
+    function daysBetween(a, b) {
+      return Math.round((new Date(b) - new Date(a)) / 86400000);
+    }
+    // total rooms - bookings on the same dates
+    function freeRooms(room, skip) {
+      let same = bookings.filter(b => b != skip && b.room == room && b.status == "Booked" && b.from < val("departure") && b.to > val("arrival"));
+      return rooms[room].total - same.length;
+    }
+    function check(room, skip) {
+      if (val("arrival") < dateAfter(0) || val("departure") <= val("arrival")) { alert("Check the dates"); return false; }
+      if (freeRooms(room, skip) < 1) { alert("Room is full"); return false; }
+      return true;
+    }
+    function bookRoom(i) {
+      if (current == "" || current == "admin@demo.com") return alert("Login as user");
+      if (!check(i)) return;
+      let amount = rooms[i].price * daysBetween(val("arrival"), val("departure"));
+      if (!confirm("Pay Rs. " + amount + "? (demo payment)")) return;
+      bookings.push({ email: current, room: i, from: val("arrival"), to: val("departure"), amount: amount, status: "Booked" });
+      saveAll();
+    }
+    function changeBooking(i) {
+      let b = bookings[i];
+      if (!check(b.room, b)) return;
+      b.from = val("arrival");
+      b.to = val("departure");
+      b.amount = rooms[b.room].price * daysBetween(b.from, b.to);
+      saveAll();
+    }
+    function cancelBooking(i) {
+      bookings[i].status = "Cancelled";
+      saveAll();
+    }
+    function updateRoom(i) {
+      let price = Number(prompt("New price", rooms[i].price));
+      let total = Number(prompt("Total rooms", rooms[i].total));
+      if (!price || !total) return;
+      rooms[i].price = price;
+      rooms[i].total = total;
+      saveAll();
+    }
+    function saveAll() {
+      save("hotel_rooms", rooms);
+      save("hotel_bookings", bookings);
+      showTables();
+    }
+
+    function showTables() {
+      let admin = current == "admin@demo.com";
+      let text = "<tr><th>Room</th><th>Price</th><th>Available</th><th></th></tr>";
+      rooms.forEach((r, i) => {
+        let button = admin ? `<button onclick="updateRoom(${i})">Update</button>` : `<button onclick="bookRoom(${i})">Book</button>`;
+        text += `<tr><td>${r.type}</td><td>Rs. ${r.price}</td><td>${freeRooms(i)}</td><td>${button}</td></tr>`;
+      });
+      get("roomTable").innerHTML = text;
+
+      let head = "<tr><th>User</th><th>Room</th><th>Arrival</th><th>Departure</th><th>Amount</th><th>Status</th><th></th></tr>";
+      let all = head, mine = head;
+      bookings.forEach((b, i) => {
+        let row = `<tr><td>${b.email}</td><td>${rooms[b.room].type}</td><td>${b.from}</td><td>${b.to}</td><td>Rs. ${b.amount}</td><td>${b.status}</td>`;
+        let buttons = "";
+        if (b.status == "Booked" && (admin || daysBetween(dateAfter(0), b.from) >= 3))
+          buttons = `<button onclick="changeBooking(${i})">Change</button> <button onclick="cancelBooking(${i})">Cancel</button>`;
+        all += row + `<td>${buttons}</td></tr>`;
+        if (b.email == current) mine += row + `<td>${buttons}</td></tr>`;
+      });
+      get("allTable").innerHTML = all;
+      get("myTable").innerHTML = mine;
+    }
+
+    // login and register
+    let users = load("hotel_users", [
+      { name: "Admin", email: "admin@demo.com", password: "admin123" },
+      { name: "User", email: "user@demo.com", password: "user123" }
+    ]);
+    let current = "";
+
+    function get(id) { return document.getElementById(id); }
+    function val(id) { return get(id).value.replace(/</g, ""); }
+    function load(key, start) { return JSON.parse(localStorage.getItem(key)) || start; }
+    function save(key, data) { localStorage.setItem(key, JSON.stringify(data)); }
+
+    function register() {
+      if (val("name") == "" || !val("email").includes("@") || val("password").length < 6) return alert("Enter name, email and a 6 letter password");
+      if (users.find(u => u.email == val("email"))) return alert("Email already used");
+      users.push({ name: val("name"), email: val("email"), password: val("password") });
+      save("hotel_users", users);
+      alert("Registered, now login");
+    }
+    function login() {
+      let u = users.find(u => u.email == val("email") && u.password == val("password"));
+      if (!u) return alert("Wrong email or password");
+      current = u.email;
+      display();
+    }
+    function logout() {
+      current = "";
+      display();
+    }
+    function display() {
+      let admin = current == "admin@demo.com";
+      get("loginBox").hidden = current != "";
+      get("logoutBtn").hidden = current == "";
+      get("userBox").hidden = current == "" || admin;
+      get("adminBox").hidden = !admin;
+      showTables();
+    }
+    display();
+  </script>
+</body>
+</html>

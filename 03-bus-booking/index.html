@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Bus Ticket Booking</title>
+  <style>
+    body { font-family: Arial; margin: 20px; background: #f4f6fa; }
+    h1 { color: darkblue; }
+    table { border-collapse: collapse; background: white; }
+    th, td { border: 1px solid gray; padding: 6px; }
+    button { background: darkblue; color: white; padding: 5px 10px; }
+  </style>
+</head>
+<body>
+  <h1>Bus Ticket Booking</h1>
+
+  <div id="loginBox">
+    <input id="name" placeholder="Name (only for register)">
+    <input id="email" placeholder="Email">
+    <input id="password" type="password" placeholder="Password">
+    <button onclick="login()">Login</button>
+    <button onclick="register()">Register</button>
+  </div>
+  <button id="logoutBtn" onclick="logout()">Logout</button>
+
+  <h2>Buses</h2>
+  Date <input id="date" type="date" onchange="showTables()">
+  To <input id="search" placeholder="City" oninput="showTables()">
+  <table id="busTable"></table>
+  <div id="seats"></div>
+
+  <div id="userBox">
+    <h2>My Tickets</h2>
+    <table id="myTable"></table>
+  </div>
+
+  <div id="adminBox">
+    <h2>Add Bus</h2>
+    <input id="busName" placeholder="Bus name">
+    <select id="type"><option>Volvo</option><option>Sleeper</option><option>Seater</option></select>
+    <input id="from" placeholder="From">
+    <input id="to" placeholder="To">
+    <input id="time" type="time">
+    <input id="fare" type="number" placeholder="Fare">
+    <button onclick="addBus()">Add</button>
+
+    <h2>Report</h2>
+    <table id="allTable"></table>
+    <p id="income"></p>
+  </div>
+
+  <script>
+    let buses = load("bus_buses", [
+      { name: "Pearl Express", type: "Volvo", from: "Chennai", to: "Madurai", time: "21:30", fare: 900 },
+      { name: "Night Rider", type: "Sleeper", from: "Chennai", to: "Madurai", time: "22:45", fare: 1100 },
+      { name: "Kovai Link", type: "Seater", from: "Chennai", to: "Coimbatore", time: "07:15", fare: 700 }
+    ]);
+    let tickets = load("bus_tickets", []);
+    get("date").value = dateAfter(1);
+
+    function dateAfter(days) {
+      let d = new Date();
+      d.setDate(d.getDate() + days);
+      return d.toLocaleDateString("en-CA");
+    }
+
+    function isBooked(bus, seat) {
+      return tickets.find(t => t.bus == bus && t.date == val("date") && t.seat == seat && t.status == "Booked");
+    }
+    // show 20 seats, booked seats are disabled
+    function showSeats(i) {
+      let text = "<h3>Select a seat in " + buses[i].name + "</h3>";
+      for (let s = 1; s <= 20; s++) {
+        text += `<button ${isBooked(buses[i].name, s) ? "disabled style='background:gray'" : ""} onclick="bookSeat(${i}, ${s})">${s}</button> `;
+        if (s % 4 == 0) text += "<br>";
+      }
+      get("seats").innerHTML = text;
+    }
+    function bookSeat(i, seat) {
+      if (current == "" || current == "admin@demo.com") return alert("Login as user");
+      if (val("date") < dateAfter(0)) return alert("Check the date");
+      let name = prompt("Passenger name");
+      if (!name || !confirm("Pay Rs. " + buses[i].fare + "? (demo payment)")) return;
+      tickets.push({ email: current, bus: buses[i].name, date: val("date"), seat: seat, name: name.replace(/</g, ""), fare: buses[i].fare, status: "Booked" });
+      saveAll();
+    }
+    function cancelTicket(i) {
+      tickets[i].status = "Cancelled";
+      saveAll();
+    }
+    function addBus() {
+      if (val("busName") == "" || val("to") == "" || val("fare") < 1) return alert("Fill all details");
+      buses.push({ name: val("busName"), type: val("type"), from: val("from"), to: val("to"), time: val("time"), fare: Number(val("fare")) });
+      saveAll();
+    }
+    function deleteBus(i) {
+      buses.splice(i, 1);
+      saveAll();
+    }
+    function saveAll() {
+      save("bus_buses", buses);
+      save("bus_tickets", tickets);
+      showTables();
+    }
+
+    function showTables() {
+      let admin = current == "admin@demo.com";
+      get("seats").innerHTML = "";
+      let text = "<tr><th>Bus</th><th>Type</th><th>From</th><th>To</th><th>Time</th><th>Fare</th><th></th></tr>";
+      buses.forEach((b, i) => {
+        let button = admin ? `<button onclick="deleteBus(${i})">Delete</button>` : `<button onclick="showSeats(${i})">Select seat</button>`;
+        if (b.to.toLowerCase().includes(val("search").toLowerCase()))
+          text += `<tr><td>${b.name}</td><td>${b.type}</td><td>${b.from}</td><td>${b.to}</td><td>${b.time}</td><td>Rs. ${b.fare}</td><td>${button}</td></tr>`;
+      });
+      get("busTable").innerHTML = text;
+
+      let head = "<tr><th>User</th><th>Bus</th><th>Date</th><th>Seat</th><th>Passenger</th><th>Fare</th><th>Status</th></tr>";
+      let all = head, mine = head, total = 0;
+      tickets.forEach((t, i) => {
+        let row = `<tr><td>${t.email}</td><td>${t.bus}</td><td>${t.date}</td><td>${t.seat}</td><td>${t.name}</td><td>Rs. ${t.fare}</td><td>${t.status}`;
+        if (t.status == "Booked") total += t.fare;
+        all += row + "</td></tr>";
+        if (t.email == current) mine += row + (t.status == "Booked" ? ` <button onclick="cancelTicket(${i})">Cancel</button>` : "") + "</td></tr>";
+      });
+      get("allTable").innerHTML = all;
+      get("myTable").innerHTML = mine;
+      get("income").innerHTML = "Total income: Rs. " + total;
+    }
+
+    // login and register
+    let users = load("bus_users", [
+      { name: "Admin", email: "admin@demo.com", password: "admin123" },
+      { name: "User", email: "user@demo.com", password: "user123" }
+    ]);
+    let current = "";
+
+    function get(id) { return document.getElementById(id); }
+    function val(id) { return get(id).value.replace(/</g, ""); }
+    function load(key, start) { return JSON.parse(localStorage.getItem(key)) || start; }
+    function save(key, data) { localStorage.setItem(key, JSON.stringify(data)); }
+
+    function register() {
+      if (val("name") == "" || !val("email").includes("@") || val("password").length < 6) return alert("Enter name, email and a 6 letter password");
+      if (users.find(u => u.email == val("email"))) return alert("Email already used");
+      users.push({ name: val("name"), email: val("email"), password: val("password") });
+      save("bus_users", users);
+      alert("Registered, now login");
+    }
+    function login() {
+      let u = users.find(u => u.email == val("email") && u.password == val("password"));
+      if (!u) return alert("Wrong email or password");
+      current = u.email;
+      display();
+    }
+    function logout() {
+      current = "";
+      display();
+    }
+    function display() {
+      let admin = current == "admin@demo.com";
+      get("loginBox").hidden = current != "";
+      get("logoutBtn").hidden = current == "";
+      get("userBox").hidden = current == "" || admin;
+      get("adminBox").hidden = !admin;
+      showTables();
+    }
+    display();
+  </script>
+</body>
+</html>

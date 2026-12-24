@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Train Reservation</title>
+  <style>
+    body { font-family: Arial; margin: 20px; background: #f4f6fa; }
+    h1 { color: darkblue; }
+    table { border-collapse: collapse; background: white; }
+    th, td { border: 1px solid gray; padding: 6px; }
+    button { background: darkblue; color: white; padding: 5px 10px; }
+  </style>
+</head>
+<body>
+  <h1>Train Reservation</h1>
+
+  <div id="loginBox">
+    <input id="name" placeholder="Name (only for register)">
+    <input id="email" placeholder="Email">
+    <input id="password" type="password" placeholder="Password">
+    <button onclick="login()">Login</button>
+    <button onclick="register()">Register</button>
+  </div>
+  <button id="logoutBtn" onclick="logout()">Logout</button>
+
+  <h2>Trains</h2>
+  Date <input id="date" type="date" onchange="showTables()">
+  To <input id="search" placeholder="City" oninput="showTables()">
+  <table id="trainTable"></table>
+
+  <h2>PNR Status</h2>
+  <input id="pnr" placeholder="PNR number">
+  <button onclick="checkPNR()">Check</button>
+  <p id="result"></p>
+
+  <div id="userBox">
+    <h2>My Tickets</h2>
+    <table id="myTable"></table>
+  </div>
+
+  <div id="adminBox">
+    <h2>Add Train</h2>
+    <input id="trainName" placeholder="Train name">
+    <input id="from" placeholder="From">
+    <input id="to" placeholder="To">
+    <input id="time" type="time">
+    <input id="fare" type="number" placeholder="Fare">
+    <button onclick="addTrain()">Add</button>
+
+    <h2>Payments</h2>
+    <table id="allTable"></table>
+  </div>
+
+  <script>
+    let trains = load("train_trains", [
+      { name: "Vaigai Express", from: "Chennai", to: "Madurai", time: "13:50", fare: 350 },
+      { name: "Pandian Express", from: "Chennai", to: "Madurai", time: "21:40", fare: 400 },
+      { name: "Kovai Express", from: "Chennai", to: "Coimbatore", time: "06:10", fare: 300 }
+    ]);
+    let tickets = load("train_tickets", []);
+    get("date").value = dateAfter(3);
+
+    function dateAfter(days) {
+      let d = new Date();
+      d.setDate(d.getDate() + days);
+      return d.toLocaleDateString("en-CA");
+    }
+
+    // only 2 seats and 1 RAC, so it is easy to test
+    function placeStatus(place) {
+      if (place <= 2) return "Confirmed, seat " + place;
+      if (place == 3) return "RAC";
+      return "Waiting list " + (place - 3);
+    }
+    function getStatus(ticket) {
+      if (ticket.cancelled) return "Cancelled";
+      let line = tickets.filter(t => t.train == ticket.train && t.date == ticket.date && !t.cancelled);
+      return placeStatus(line.indexOf(ticket) + 1);
+    }
+    function bookTrain(i) {
+      if (current == "" || current == "admin@demo.com") return alert("Login as user");
+      if (val("date") < dateAfter(0)) return alert("Check the date");
+      let name = prompt("Passenger name");
+      if (!name || !confirm("Pay Rs. " + trains[i].fare + "? (demo payment)")) return;
+      let ticket = { pnr: String(Date.now()).slice(-10), email: current, train: trains[i].name, date: val("date"), name: name.replace(/</g, ""), fare: trains[i].fare, refund: 0, cancelled: false };
+      tickets.push(ticket);
+      saveAll();
+      alert("PNR: " + ticket.pnr + ", " + getStatus(ticket));
+    }
+    function checkPNR() {
+      let t = tickets.find(t => t.pnr == val("pnr"));
+      get("result").innerHTML = t ? `${t.name}, ${t.train}, ${t.date}: <b>${getStatus(t)}</b>` : "PNR not found";
+    }
+    // 50% refund if cancelled 2 or more days before
+    function cancelTicket(i) {
+      let t = tickets[i];
+      t.refund = t.date >= dateAfter(2) ? t.fare / 2 : 0;
+      t.cancelled = true;
+      saveAll();
+    }
+    function addTrain() {
+      if (val("trainName") == "" || val("to") == "" || val("fare") < 1) return alert("Fill all details");
+      trains.push({ name: val("trainName"), from: val("from"), to: val("to"), time: val("time"), fare: Number(val("fare")) });
+      saveAll();
+    }
+    function deleteTrain(i) {
+      trains.splice(i, 1);
+      saveAll();
+    }
+    function saveAll() {
+      save("train_trains", trains);
+      save("train_tickets", tickets);
+      showTables();
+    }
+
+    function showTables() {
+      let admin = current == "admin@demo.com";
+      let text = "<tr><th>Train</th><th>From</th><th>To</th><th>Time</th><th>Fare</th><th>Next ticket</th><th></th></tr>";
+      trains.forEach((t, i) => {
+        let count = tickets.filter(k => k.train == t.name && k.date == val("date") && !k.cancelled).length;
+        let button = admin ? `<button onclick="deleteTrain(${i})">Delete</button>` : `<button onclick="bookTrain(${i})">Book</button>`;
+        if (t.to.toLowerCase().includes(val("search").toLowerCase()))
+          text += `<tr><td>${t.name}</td><td>${t.from}</td><td>${t.to}</td><td>${t.time}</td><td>Rs. ${t.fare}</td><td>${placeStatus(count + 1)}</td><td>${button}</td></tr>`;
+      });
+      get("trainTable").innerHTML = text;
+
+      let head = "<tr><th>PNR</th><th>User</th><th>Train</th><th>Date</th><th>Fare</th><th>Refund</th><th>Status</th></tr>";
+      let all = head, mine = head;
+      tickets.forEach((t, i) => {
+        let row = `<tr><td>${t.pnr}</td><td>${t.email}</td><td>${t.train}</td><td>${t.date}</td><td>Rs. ${t.fare}</td><td>Rs. ${t.refund}</td><td>${getStatus(t)}`;
+        all += row + "</td></tr>";
+        if (t.email == current) mine += row + (t.cancelled ? "" : ` <button onclick="cancelTicket(${i})">Cancel</button>`) + "</td></tr>";
+      });
+      get("allTable").innerHTML = all;
+      get("myTable").innerHTML = mine;
+    }
+
+    // login and register
+    let users = load("train_users", [
+      { name: "Admin", email: "admin@demo.com", password: "admin123" },
+      { name: "User", email: "user@demo.com", password: "user123" }
+    ]);
+    let current = "";
+
+    function get(id) { return document.getElementById(id); }
+    function val(id) { return get(id).value.replace(/</g, ""); }
+    function load(key, start) { return JSON.parse(localStorage.getItem(key)) || start; }
+    function save(key, data) { localStorage.setItem(key, JSON.stringify(data)); }
+
+    function register() {
+      if (val("name") == "" || !val("email").includes("@") || val("password").length < 6) return alert("Enter name, email and a 6 letter password");
+      if (users.find(u => u.email == val("email"))) return alert("Email already used");
+      users.push({ name: val("name"), email: val("email"), password: val("password") });
+      save("train_users", users);
+      alert("Registered, now login");
+    }
+    function login() {
+      let u = users.find(u => u.email == val("email") && u.password == val("password"));
+      if (!u) return alert("Wrong email or password");
+      current = u.email;
+      display();
+    }
+    function logout() {
+      current = "";
+      display();
+    }
+    function display() {
+      let admin = current == "admin@demo.com";
+      get("loginBox").hidden = current != "";
+      get("logoutBtn").hidden = current == "";
+      get("userBox").hidden = current == "" || admin;
+      get("adminBox").hidden = !admin;
+      showTables();
+    }
+    display();
+  </script>
+</body>
+</html>

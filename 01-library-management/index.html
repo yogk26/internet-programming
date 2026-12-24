@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Library Management</title>
+  <style>
+    body { font-family: Arial; margin: 20px; background: #f4f6fa; }
+    h1 { color: darkblue; }
+    table { border-collapse: collapse; background: white; }
+    th, td { border: 1px solid gray; padding: 6px; }
+    button { background: darkblue; color: white; padding: 5px 10px; }
+  </style>
+</head>
+<body>
+  <h1>Library Management</h1>
+
+  <div id="loginBox">
+    <input id="name" placeholder="Name (only for register)">
+    <input id="email" placeholder="Email">
+    <input id="password" type="password" placeholder="Password">
+    <button onclick="login()">Login</button>
+    <button onclick="register()">Register</button>
+  </div>
+  <button id="logoutBtn" onclick="logout()">Logout</button>
+
+  <h2>Books</h2>
+  <input id="search" placeholder="Search book" oninput="showTables()">
+  <table id="bookTable"></table>
+
+  <div id="userBox">
+    <h2>My Books</h2>
+    <table id="myTable"></table>
+  </div>
+
+  <div id="adminBox">
+    <h2>Add Book</h2>
+    <input id="title" placeholder="Title">
+    <input id="author" placeholder="Author">
+    <input id="copies" type="number" placeholder="Copies">
+    <button onclick="addBook()">Add</button>
+
+    <h2>Issue Book</h2>
+    <input id="student" placeholder="Student email">
+    <select id="bookList"></select>
+    <button onclick="issueBook()">Issue</button>
+    <table id="issueTable"></table>
+  </div>
+
+  <script>
+    let books = load("lib_books", [
+      { title: "Web Technologies", author: "Jackson", copies: 3 },
+      { title: "JavaScript Guide", author: "Flanagan", copies: 2 },
+      { title: "Database Concepts", author: "Silberschatz", copies: 1 }
+    ]);
+    let issues = load("lib_issues", [
+      { email: "user@demo.com", title: "Web Technologies", due: dateAfter(-5), returned: false }
+    ]);
+
+    function dateAfter(days) {
+      let d = new Date();
+      d.setDate(d.getDate() + days);
+      return d.toLocaleDateString("en-CA");
+    }
+
+    function addBook() {
+      if (val("title") == "" || val("copies") < 1) return alert("Fill all details");
+      books.push({ title: val("title"), author: val("author"), copies: Number(val("copies")) });
+      saveAll();
+    }
+    function deleteBook(i) {
+      books.splice(i, 1);
+      saveAll();
+    }
+    function issueBook() {
+      let book = books[val("bookList")];
+      if (!users.find(u => u.email == val("student"))) return alert("Student not found");
+      if (book.copies == 0) return alert("No copies left");
+      book.copies--;
+      issues.push({ email: val("student"), title: book.title, due: dateAfter(14), returned: false });
+      saveAll();
+    }
+    function returnBook(i) {
+      issues[i].returned = true;
+      issues[i].fine = getFine(issues[i]);
+      let book = books.find(b => b.title == issues[i].title);
+      if (book) book.copies++;
+      saveAll();
+    }
+    // Rs. 2 for each day after the due date
+    function getFine(issue) {
+      if (issue.returned) return issue.fine;
+      let days = Math.round((new Date(dateAfter(0)) - new Date(issue.due)) / 86400000);
+      return days > 0 ? days * 2 : 0;
+    }
+    function saveAll() {
+      save("lib_books", books);
+      save("lib_issues", issues);
+      showTables();
+    }
+
+    function showTables() {
+      let admin = current == "admin@demo.com";
+      let text = "<tr><th>Title</th><th>Author</th><th>Copies</th></tr>", list = "";
+      books.forEach((b, i) => {
+        list += `<option value="${i}">${b.title}</option>`;
+        if (b.title.toLowerCase().includes(val("search").toLowerCase()))
+          text += `<tr><td>${b.title}</td><td>${b.author}</td><td>${b.copies} ${admin ? `<button onclick="deleteBook(${i})">Delete</button>` : ""}</td></tr>`;
+      });
+      get("bookTable").innerHTML = text;
+      get("bookList").innerHTML = list;
+
+      let head = "<tr><th>Student</th><th>Book</th><th>Due date</th><th>Fine</th><th>Status</th></tr>";
+      let all = head, mine = head;
+      issues.forEach((s, i) => {
+        let row = `<tr><td>${s.email}</td><td>${s.title}</td><td>${s.due}</td><td>Rs. ${getFine(s)}</td>`;
+        let status = s.returned ? "Returned" : "Not returned";
+        all += row + `<td>${s.returned ? status : `<button onclick="returnBook(${i})">Return</button>`}</td></tr>`;
+        if (s.email == current) mine += row + `<td>${status}</td></tr>`;
+      });
+      get("issueTable").innerHTML = all;
+      get("myTable").innerHTML = mine;
+    }
+
+    // login and register
+    let users = load("lib_users", [
+      { name: "Admin", email: "admin@demo.com", password: "admin123" },
+      { name: "User", email: "user@demo.com", password: "user123" }
+    ]);
+    let current = "";
+
+    function get(id) { return document.getElementById(id); }
+    function val(id) { return get(id).value.replace(/</g, ""); }
+    function load(key, start) { return JSON.parse(localStorage.getItem(key)) || start; }
+    function save(key, data) { localStorage.setItem(key, JSON.stringify(data)); }
+
+    function register() {
+      if (val("name") == "" || !val("email").includes("@") || val("password").length < 6) return alert("Enter name, email and a 6 letter password");
+      if (users.find(u => u.email == val("email"))) return alert("Email already used");
+      users.push({ name: val("name"), email: val("email"), password: val("password") });
+      save("lib_users", users);
+      alert("Registered, now login");
+    }
+    function login() {
+      let u = users.find(u => u.email == val("email") && u.password == val("password"));
+      if (!u) return alert("Wrong email or password");
+      current = u.email;
+      display();
+    }
+    function logout() {
+      current = "";
+      display();
+    }
+    function display() {
+      let admin = current == "admin@demo.com";
+      get("loginBox").hidden = current != "";
+      get("logoutBtn").hidden = current == "";
+      get("userBox").hidden = current == "" || admin;
+      get("adminBox").hidden = !admin;
+      showTables();
+    }
+    display();
+  </script>
+</body>
+</html>
